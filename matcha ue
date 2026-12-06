@@ -1955,7 +1955,7 @@ function WindowMethods:Step()
         self.LastMouseDown = mouseDown
         return
     end
-    local blocker = Library.WindowAt and Library.WindowAt(mousePosition, self)
+    local blocker = Library.WindowAt and Library:WindowAt(mousePosition, self)
     if blocker and (blocker.ZBase or 0) > (self.ZBase or 0) then
         self.LastMouseDown = mouseDown
         return
@@ -2517,6 +2517,7 @@ function Library:CreateWindow(...)
 end
 
 function Library:WindowAt(point, exclude)
+    if not self or not self.Windows or not point then return nil end
     local best
     for _, window in ipairs(self.Windows) do
         if window ~= exclude and window.Visible then
