@@ -742,6 +742,79 @@ local function dropdownRows(control)
     return math.floor(clamp(rows, math.min(3, total), total))
 end
 
+local wheelTotal = 0
+do
+    local ok, uis = pcall(function() return game:GetService("UserInputService") end)
+    if ok and uis then
+        local function onInput(input)
+            local delta = 0
+            pcall(function()
+                local position = input.Position
+                if position then delta = tonumber(position.Z) or 0 end
+            end)
+            if delta == 0 then
+                pcall(function()
+                    local change = input.Delta
+                    if change then delta = tonumber(change.Z) or 0 end
+                end)
+            end
+            if delta ~= 0 then wheelTotal = wheelTotal + delta end
+        end
+        local connections = {}
+        for _, name in ipairs({ "InputChanged", "InputBegan" }) do
+            local ok2, signal = pcall(function() return uis[name] end)
+            if ok2 and signal then
+                local ok3, connection = pcall(function() return signal:Connect(onInput) end)
+                if ok3 and connection then table.insert(connections, connection) end
+            end
+        end
+        if #connections > 0 then Library._wheelConnections = connections end
+    end
+end
+
+local fallbackWheel = (function()
+    local okA, fnA = pcall(function() return getscrollwheel end)
+    if okA and type(fnA) == "function" then
+        return function()
+            local ok, value = pcall(fnA)
+            if ok and type(value) == "number" then return value end
+            return nil
+        end
+    end
+    local okB, fnB = pcall(function() return getmousewheel end)
+    if okB and type(fnB) == "function" then
+        return function()
+            local ok, value = pcall(fnB)
+            if ok and type(value) == "number" then return value end
+            return nil
+        end
+    end
+    local okC, mouse = pcall(function() return LocalPlayer:GetMouse() end)
+    if okC and mouse then
+        return function()
+            local ok, value = pcall(function() return mouse.Wheel end)
+            if ok and type(value) == "number" then return value end
+            return nil
+        end
+    end
+    return nil
+end)()
+
+local function readWheel()
+    if wheelTotal ~= 0 then return wheelTotal end
+    if fallbackWheel then return fallbackWheel() end
+    return nil
+end
+
+local function wheelTicks(delta)
+    if delta == 0 then return 0 end
+    local magnitude = math.abs(delta)
+    local ticks = magnitude >= 120 and math.floor(magnitude / 120 + 0.5) or math.max(1, math.floor(magnitude))
+    if ticks < 1 then ticks = 1 end
+    if ticks > 3 then ticks = 3 end
+    return delta > 0 and -ticks or ticks
+end
+
 local function displayDropdown(control)
     if control.Multi then
         local selected = {}
@@ -1142,6 +1215,23 @@ function WindowMethods:_renderDropdownOverlay(control)
     pack.Border.Visible = true
 
     local scrollMax = math.max(0, total - rows)
+    if scrollMax > 0 and readWheel then
+        local wheel = readWheel()
+        if wheel then
+            if control._wheelLast == nil then control._wheelLast = wheel end
+            local delta = wheel - control._wheelLast
+            control._wheelLast = wheel
+            local point = self.MousePosition
+            if delta ~= 0 and point
+                and point.X >= x and point.X <= x + width
+                and point.Y >= y and point.Y <= y + height then
+                local ticks = wheelTicks(delta)
+                if ticks ~= 0 then
+                    control._dropScroll = math.floor(clamp((tonumber(control._dropScroll) or 0) + ticks, 0, scrollMax))
+                end
+            end
+        end
+    end
     control._dropScroll = math.floor(clamp(tonumber(control._dropScroll) or 0, 0, scrollMax))
     local contentWidth = width - 2 - (scrollMax > 0 and barWidth or 0)
 
@@ -1949,6 +2039,7 @@ function WindowMethods:Step()
                     handled = true
                 elseif control.Type == "Dropdown" and inside(mousePosition, control._boxRect) then
                     self.OpenDropdown = self.OpenDropdown == control and nil or control
+                    if self.OpenDropdown then self.OpenDropdown._wheelLast = nil end
                     self.OpenColorPicker = nil
                     self.ColorInput = nil
                     self._visibilityDirty = true
@@ -2295,23 +2386,41 @@ function WindowMethods:_buildSettingsTab(defaultWidth, defaultHeight)
 end
 
 function WindowMethods:Show()
+    if self.Popup then
+        for _, window in ipairs(Library.Windows) do
+            if not window.Popup and window.Visible then
+                window._popupHidden = true
+                window.Visible = false
+            end
+        end
+    end
     self.Visible = true
     Library.Toggled = true
     self._visibilityDirty = true
     return self
 end
 
-function WindowMethods:Hide()
+function WindowMethods:Hide(silent)
     self.Visible = false
     self.OpenDropdown = nil
     self.OpenColorPicker = nil
     self.ColorInput = nil
     self.ColorDrag = nil
     self.SliderDrag = nil
-    if self.Popup then Library._inputBlockMouse = true end
-    if not self.Popup then
+    if self.Popup then
+        Library._inputBlockMouse = true
+        if not silent then
+            for _, window in ipairs(Library.Windows) do
+                if window._popupHidden then
+                    window._popupHidden = nil
+                    window.Visible = true
+                    window._visibilityDirty = true
+                end
+            end
+        end
+    else
         for _, window in ipairs(Library.Windows) do
-            if window.Popup and window.Visible then window:Hide() end
+            if window.Popup and window.Visible then window:Hide(true) end
         end
     end
     return self
@@ -2326,7 +2435,7 @@ function WindowMethods:Toggle()
     self.SliderDrag = nil
     if not self.Popup and not self.Visible then
         for _, window in ipairs(Library.Windows) do
-            if window.Popup and window.Visible then window:Hide() end
+            if window.Popup and window.Visible then window:Hide(true) end
         end
     end
     if self.Visible then self._visibilityDirty = true end
@@ -2436,6 +2545,12 @@ function Library:Unload()
     if self._unloaded then return end
     self._unloaded = true
     self.Toggled = false
+    if self._wheelConnections then
+        for _, connection in ipairs(self._wheelConnections) do
+            pcall(function() connection:Disconnect() end)
+        end
+        self._wheelConnections = nil
+    end
     for _, callback in ipairs(self.UnloadCallbacks) do safeCallback(callback) end
     for _, object in ipairs(self._drawings) do removeDrawing(object) end
     self.Unloaded = true
