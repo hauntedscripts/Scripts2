@@ -191,6 +191,9 @@ local function drawing(drawType, properties, owner)
     for key, value in pairs(properties or {}) do
         if key ~= "NoTheme" then object[key] = value end
     end
+    local zBase = owner and tonumber(owner.ZBase) or 0
+    local zIndex = properties and tonumber(properties.ZIndex)
+    if zBase ~= 0 and zIndex then object.ZIndex = zIndex + zBase end
     object.Visible = false
     object.Transparency = Library.UIOpacity
     table.insert(Library._drawings, object)
@@ -1853,6 +1856,21 @@ function WindowMethods:Step()
     local mouseDown = ismouse1pressed()
     local mouseClick = mouseDown and not self.LastMouseDown
 
+    if not self.Visible or not Library.Toggled then
+        self.LastMouseDown = mouseDown
+        return
+    end
+    if Library._inputBlockMouse then
+        if not mouseDown then Library._inputBlockMouse = false end
+        self.LastMouseDown = mouseDown
+        return
+    end
+    local blocker = Library.WindowAt and Library.WindowAt(mousePosition, self)
+    if blocker and (blocker.ZBase or 0) > (self.ZBase or 0) then
+        self.LastMouseDown = mouseDown
+        return
+    end
+
     self:_updateColorDrag(mousePosition, mouseDown)
     if self:_updateColorInput(mouseDown) then self.LastMouseDown = mouseDown return end
     self:_updateKeyPickers()
@@ -2290,6 +2308,12 @@ function WindowMethods:Hide()
     self.ColorInput = nil
     self.ColorDrag = nil
     self.SliderDrag = nil
+    if self.Popup then Library._inputBlockMouse = true end
+    if not self.Popup then
+        for _, window in ipairs(Library.Windows) do
+            if window.Popup and window.Visible then window:Hide() end
+        end
+    end
     return self
 end
 
@@ -2300,6 +2324,11 @@ function WindowMethods:Toggle()
     self.ColorInput = nil
     self.ColorDrag = nil
     self.SliderDrag = nil
+    if not self.Popup and not self.Visible then
+        for _, window in ipairs(Library.Windows) do
+            if window.Popup and window.Visible then window:Hide() end
+        end
+    end
     if self.Visible then self._visibilityDirty = true end
     return self.Visible
 end
@@ -2346,6 +2375,8 @@ function Library:CreateWindow(...)
         Position = position,
         Size = Vector2.new(width, height),
         Visible = info.AutoShow ~= false,
+        ZBase = tonumber(info.ZBase) or 0,
+        Popup = info.Popup == true or info.AutoShow == false,
         Tabs = {}, TabList = {}, ActiveTab = nil,
         _drawings = {}, _activeControls = {}, _activeTabboxPages = {},
         LastMouseDown = false, Destroyed = false,
@@ -2354,7 +2385,7 @@ function Library:CreateWindow(...)
     }, WindowMethods)
 
     table.insert(self.Windows, window)
-    self.Toggled = window.Visible
+    if window.Visible then self.Toggled = true end
     -- AutoShow=false windows are auxiliary popups. They use their own close
     -- buttons and must not receive another Settings tab or an End keybind.
     if #self.Windows == 1 and info.AutoShow ~= false and info.SettingsTab ~= false and info.BuiltInSettings ~= false then
@@ -2376,11 +2407,27 @@ function Library:CreateWindow(...)
     return window
 end
 
+function Library:WindowAt(point, exclude)
+    local best
+    for _, window in ipairs(self.Windows) do
+        if window ~= exclude and window.Visible then
+            local px, py = window.Position.X, window.Position.Y
+            local w, h = window.Size.X, window.Size.Y
+            if point.X >= px and point.X <= px + w and point.Y >= py and point.Y <= py + h then
+                if not best or (window.ZBase or 0) > (best.ZBase or 0) then best = window end
+            end
+        end
+    end
+    return best
+end
+
 function Library:Toggle()
     self.Toggled = not self.Toggled
     for _, window in ipairs(self.Windows) do
-        window.Visible = self.Toggled
-        if self.Toggled then window._visibilityDirty = true end
+        if not window.Popup then
+            window.Visible = self.Toggled
+            if self.Toggled then window._visibilityDirty = true end
+        end
     end
     return self.Toggled
 end
