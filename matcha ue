@@ -155,6 +155,8 @@ local Library = {
     AccentColor = Color3.fromRGB(0, 85, 255),
     OutlineColor = Color3.fromRGB(50, 50, 50),
     RiskColor = Color3.fromRGB(255, 50, 50),
+    ScrollTrackColor = Color3.fromRGB(62, 62, 66),
+    ScrollHandleColor = Color3.fromRGB(148, 148, 154),
     Black = Color3.new(0, 0, 0),
     FontSize = 13,
     Toggled = true,
@@ -533,7 +535,8 @@ function GroupMethods:AddDropdown(id, info)
         Id = id, Text = info.Text or id, Values = info.Values or {}, Multi = info.Multi == true,
         AllowNull = info.AllowNull == true, Callback = info.Callback,
         Value = info.Multi and (type(info.Default) == "table" and copyTable(info.Default) or {}) or info.Default,
-        Tooltip = info.Tooltip, SpecialType = info.SpecialType
+        Tooltip = info.Tooltip, SpecialType = info.SpecialType,
+        MaxVisible = tonumber(info.MaxVisible)
     })
     if control.Value == nil and not control.AllowNull and #control.Values > 0 then control.Value = control.Values[1] end
     Options[id] = control
@@ -727,6 +730,13 @@ local function controlsHeight(controls)
     local total = 0
     for _, control in ipairs(controls or {}) do total = total + controlHeight(control) end
     return total
+end
+
+local function dropdownRows(control)
+    local total = #control.Values
+    if total <= 0 then return 0 end
+    local rows = tonumber(control._dropRows) or tonumber(control.MaxVisible) or 8
+    return math.floor(clamp(rows, math.min(3, total), total))
 end
 
 local function displayDropdown(control)
@@ -1092,43 +1102,120 @@ function WindowMethods:_renderDropdownOverlay(control)
         control._listPack = {
             Background = self:_draw("Square", { Filled = true, Color = Library.BackgroundColor, ZIndex = 30 }),
             Border = self:_draw("Square", { Filled = false, Thickness = 1, Color = Library.OutlineColor, ZIndex = 31 }),
-            Items = {}
+            Items = {},
+            Track = self:_draw("Square", { Filled = true, Color = Library.ScrollTrackColor, ZIndex = 32 }),
+            Handle = self:_draw("Square", { Filled = true, Color = Library.ScrollHandleColor, ZIndex = 33 }),
+            Grip = self:_draw("Square", { Filled = true, Color = Library.ScrollHandleColor, ZIndex = 34 })
         }
     end
 
-    local count = math.min(8, #control.Values)
-    local x, y, width = control._boxRect.x, control._boxRect.y + control._boxRect.h + 1, control._boxRect.w
+    local pack = control._listPack
+    local total = #control.Values
+    local rows = dropdownRows(control)
+    if rows <= 0 then return end
+
     local itemHeight = ui(20)
-    local height = count * itemHeight + 2
+    local barWidth = 8
+    local gripSize = 9
+    local box = control._boxRect
+    local x = box.x
+    local width = box.w
+    local height = rows * itemHeight + 2
+    local y = box.y + box.h + 1
+    local viewport = workspace.CurrentCamera.ViewportSize
+    if y + height > viewport.Y - 4 and box.y - height - 1 > 0 then
+        y = box.y - height - 1
+    end
+
     control._listRect = { x = x, y = y, w = width, h = height }
     control._itemRects = {}
-    control._listPack.Background.Position = Vector2.new(x, y)
-    control._listPack.Background.Size = Vector2.new(width, height)
-    control._listPack.Background.Visible = true
-    control._listPack.Border.Position = Vector2.new(x, y)
-    control._listPack.Border.Size = Vector2.new(width, height)
-    control._listPack.Border.Visible = true
+    control._itemValueIndices = {}
 
-    for index = 1, count do
-        if not control._listPack.Items[index] then
-            control._listPack.Items[index] = {
+    pack.Background.Position = Vector2.new(x, y)
+    pack.Background.Size = Vector2.new(width, height)
+    pack.Background.Visible = true
+    pack.Border.Position = Vector2.new(x, y)
+    pack.Border.Size = Vector2.new(width, height)
+    pack.Border.Visible = true
+
+    local scrollMax = math.max(0, total - rows)
+    control._dropScroll = math.floor(clamp(tonumber(control._dropScroll) or 0, 0, scrollMax))
+    local contentWidth = width - 2 - (scrollMax > 0 and barWidth or 0)
+
+    for index = 1, rows do
+        if not pack.Items[index] then
+            pack.Items[index] = {
                 Background = self:_draw("Square", { Filled = true, Color = Library.BackgroundColor, ZIndex = 32 }),
                 Text = self:_draw("Text", { Color = Library.FontColor, Size = Library.FontSize, Outline = true, ZIndex = 33 })
             }
         end
-        local item = control._listPack.Items[index]
+        local item = pack.Items[index]
+        local valueIndex = control._dropScroll + index
+        local value = control.Values[valueIndex]
         local itemY = y + 1 + (index - 1) * itemHeight
-        local value = control.Values[index]
         local selected = control.Multi and control.Value[value] == true or (not control.Multi and control.Value == value)
-        control._itemRects[index] = { x = x + 1, y = itemY, w = width - 2, h = itemHeight }
+        control._itemRects[index] = { x = x + 1, y = itemY, w = contentWidth, h = itemHeight }
+        control._itemValueIndices[index] = valueIndex
         item.Background.Position = Vector2.new(x + 1, itemY)
-        item.Background.Size = Vector2.new(width - 2, itemHeight)
+        item.Background.Size = Vector2.new(contentWidth, itemHeight)
         item.Background.Color = selected and Library.MainColor or Library.BackgroundColor
         item.Background.Visible = true
         item.Text.Text = (selected and "[x] " or "") .. tostring(value)
         item.Text.Color = selected and Library.AccentColor or Library.FontColor
         item.Text.Position = Vector2.new(x + ui(6), itemY + ui(3) + TEXT_Y_OFFSET + 2)
         item.Text.Visible = true
+    end
+    for index = rows + 1, #pack.Items do
+        pack.Items[index].Background.Visible = false
+        pack.Items[index].Text.Visible = false
+    end
+
+    local trackHeight = height - 2 - gripSize
+    if scrollMax > 0 and trackHeight > 8 then
+        local trackX = x + width - barWidth - 1
+        local trackY = y + 1
+        local handleHeight = math.max(12, math.floor(trackHeight * rows / total))
+        local travel = math.max(1, trackHeight - handleHeight)
+        local handleY = trackY + math.floor(travel * (control._dropScroll / scrollMax) + 0.5)
+        pack.Track.Position = Vector2.new(trackX, trackY)
+        pack.Track.Size = Vector2.new(barWidth, trackHeight)
+        pack.Track.Visible = true
+        pack.Handle.Position = Vector2.new(trackX, handleY)
+        pack.Handle.Size = Vector2.new(barWidth, handleHeight)
+        pack.Handle.Visible = true
+        control._scrollTrackRect = { x = trackX, y = trackY, w = barWidth, h = trackHeight }
+        control._scrollHandleRect = { x = trackX, y = handleY, w = barWidth, h = handleHeight }
+    else
+        pack.Track.Visible = false
+        pack.Handle.Visible = false
+        control._scrollTrackRect = nil
+        control._scrollHandleRect = nil
+    end
+
+    local gripX = x + width - gripSize - 1
+    local gripY = y + height - gripSize - 1
+    pack.Grip.Position = Vector2.new(gripX, gripY)
+    pack.Grip.Size = Vector2.new(gripSize, gripSize)
+    pack.Grip.Visible = true
+    control._gripRect = { x = gripX, y = gripY, w = gripSize, h = gripSize }
+
+    if control._resizeDrag then
+        if ismouse1pressed() then
+            local delta = math.floor(((Mouse.Y - (control._resizeStartY or Mouse.Y)) / itemHeight) + 0.5)
+            control._dropRows = math.floor(clamp((control._resizeStartRows or rows) + delta, math.min(3, total), total))
+        else
+            control._resizeDrag = false
+        end
+    elseif control._scrollDrag then
+        if ismouse1pressed() and control._scrollTrackRect and control._scrollHandleRect then
+            local track = control._scrollTrackRect
+            local handle = control._scrollHandleRect
+            local travel = math.max(1, track.h - handle.h)
+            local relative = clamp((Mouse.Y - track.y - (control._scrollGrab or handle.h / 2)) / travel, 0, 1)
+            control._dropScroll = math.floor(relative * scrollMax + 0.5)
+        else
+            control._scrollDrag = false
+        end
     end
 end
 
@@ -1459,9 +1546,33 @@ end
 function WindowMethods:_handleDropdownClick(mousePosition)
     local control = self.OpenDropdown
     if not control then return false end
+    if control._gripRect and inside(mousePosition, control._gripRect) then
+        control._resizeDrag = true
+        control._resizeStartY = mousePosition.Y
+        control._resizeStartRows = dropdownRows(control)
+        control._scrollDrag = false
+        return true
+    end
+    if control._scrollTrackRect and inside(mousePosition, control._scrollTrackRect) then
+        local track = control._scrollTrackRect
+        local handle = control._scrollHandleRect
+        local scrollMax = math.max(0, #control.Values - dropdownRows(control))
+        if handle and inside(mousePosition, handle) then
+            control._scrollGrab = mousePosition.Y - handle.y
+        else
+            control._scrollGrab = handle and handle.h / 2 or 5
+            local travel = math.max(1, track.h - (handle and handle.h or 10))
+            local relative = clamp((mousePosition.Y - track.y - control._scrollGrab) / travel, 0, 1)
+            control._dropScroll = math.floor(relative * scrollMax + 0.5)
+        end
+        control._scrollDrag = true
+        control._resizeDrag = false
+        return true
+    end
     for index, rect in ipairs(control._itemRects or {}) do
         if inside(mousePosition, rect) then
-            local value = control.Values[index]
+            local valueIndex = control._itemValueIndices and control._itemValueIndices[index] or index
+            local value = control.Values[valueIndex]
             if control.Multi then
                 control.Value[value] = not (control.Value[value] == true)
             else
