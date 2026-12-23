@@ -879,6 +879,21 @@ function WindowMethods:_ensureFrame()
         self.Frame.Gradient[index] = self:_draw("Square", { Filled = true, Color = Library.GradientTopColor, ZIndex = 1 })
     end
     self.Frame.FPS = self:_draw("Text", { Text = "", Color = Library.FontColor, Size = Library.FontSize, Outline = true, Center = false, ZIndex = 8 })
+    -- A small pixel-art Santa hat sits over the window's top-left corner.
+    -- Keep it in the window's drawing list so drag, hide and unload work normally.
+    self.Frame.SantaHat = { Red = {}, Brim = {}, Pom = {} }
+    local hat = self.Frame.SantaHat
+    local red = Color3.fromRGB(205, 38, 48)
+    local white = Color3.fromRGB(245, 245, 238)
+    for index = 1, 5 do
+        hat.Red[index] = self:_draw("Square", { Filled = true, Color = red, NoTheme = true, ZIndex = 10 })
+    end
+    for index = 1, 2 do
+        hat.Brim[index] = self:_draw("Square", { Filled = true, Color = white, NoTheme = true, ZIndex = 11 })
+    end
+    for index = 1, 3 do
+        hat.Pom[index] = self:_draw("Square", { Filled = true, Color = white, NoTheme = true, ZIndex = 11 })
+    end
 end
 
 function WindowMethods:_ensureTabPack(tab)
@@ -1603,6 +1618,31 @@ function WindowMethods:_render()
     frame.Title.Text = self.Title
     frame.Title.Position = Vector2.new(position.X + ui(7), position.Y + ui(6) + TEXT_Y_OFFSET)
     frame.Title.Visible = true
+    local hat = frame.SantaHat
+    local hx, hy = position.X + ui(3), position.Y - ui(14)
+    local redRows = {
+        { 10, 0, 4, 3 }, { 7, 3, 8, 3 }, { 5, 6, 12, 3 },
+        { 3, 9, 15, 3 }, { 2, 12, 17, 3 }
+    }
+    for index, row in ipairs(redRows) do
+        local piece = hat.Red[index]
+        piece.Position = Vector2.new(hx + ui(row[1]), hy + ui(row[2]))
+        piece.Size = Vector2.new(ui(row[3]), ui(row[4]))
+        piece.Visible = true
+    end
+    hat.Brim[1].Position = Vector2.new(hx, hy + ui(14))
+    hat.Brim[1].Size = Vector2.new(ui(21), ui(4))
+    hat.Brim[1].Visible = true
+    hat.Brim[2].Position = Vector2.new(hx + ui(2), hy + ui(18))
+    hat.Brim[2].Size = Vector2.new(ui(17), ui(2))
+    hat.Brim[2].Visible = true
+    local pom = { { 13, -2, 5, 3 }, { 11, 0, 9, 4 }, { 13, 4, 5, 2 } }
+    for index, part in ipairs(pom) do
+        local piece = hat.Pom[index]
+        piece.Position = Vector2.new(hx + ui(part[1]), hy + ui(part[2]))
+        piece.Size = Vector2.new(ui(part[3]), ui(part[4]))
+        piece.Visible = true
+    end
     frame.FPS.Text = "FPS: " .. tostring(self._displayFPS or 0)
     frame.FPS.Position = Vector2.new(position.X + size.X - ui(58), position.Y + ui(6) + TEXT_Y_OFFSET)
     frame.FPS.Visible = Library.ShowFPS
