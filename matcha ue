@@ -860,7 +860,7 @@ function WindowMethods:_draw(drawType, properties)
     return drawing(drawType, properties, self)
 end
 
--- Mirrored Santa hat, in pixels relative to the top-right corner (59, 53).
+-- Mirrored Santa hat, in pixels relative to the top-right corner (59, 43).
 -- Each group of six numbers describes two control points and a cubic endpoint.
 local function createSantaHat(window)
     local ink = Color3.fromRGB(15, 11, 14)
@@ -896,7 +896,7 @@ local function createSantaHat(window)
                         Filled = true, Color = color, NoTheme = true,
                         ZIndex = layer, Size = Vector2.new(width, 1)
                     })
-                    table.insert(hat, { object = strip, dx = cuts[i] - 59, dy = row - 53 })
+                    table.insert(hat, { object = strip, dx = cuts[i] - 59, dy = row - 43 })
                 end
             end
         end
