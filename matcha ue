@@ -152,7 +152,7 @@ local Library = {
     FontColor = Color3.fromRGB(255, 255, 255),
     MainColor = Color3.fromRGB(28, 28, 28),
     BackgroundColor = Color3.fromRGB(20, 20, 20),
-    AccentColor = Color3.fromRGB(0, 85, 255),
+    AccentColor = Color3.fromRGB(214, 28, 40),
     OutlineColor = Color3.fromRGB(50, 50, 50),
     RiskColor = Color3.fromRGB(255, 50, 50),
     ScrollTrackColor = Color3.fromRGB(62, 62, 66),
@@ -171,14 +171,14 @@ local Library = {
     _unloaded = false,
     RainbowEnabled = false,
     RainbowSpeed = 0.18,
-    StaticAccentColor = Color3.fromRGB(0, 85, 255),
+    StaticAccentColor = Color3.fromRGB(214, 28, 40),
     UIOpacity = 1,
     CompactMode = false,
     PerformanceMode = false,
     ShowFPS = false,
     GradientEnabled = false,
-    GradientTopColor = Color3.fromRGB(25, 35, 55),
-    GradientBottomColor = Color3.fromRGB(12, 12, 18),
+    GradientTopColor = Color3.fromRGB(62, 20, 26),
+    GradientBottomColor = Color3.fromRGB(18, 8, 11),
     SettingsFile = "ue_matcha_settings.json",
     ConfigFolder = "ue_matcha_configs",
     NotifyConfig = { Alignment = "Left", BarSide = "Left", PositionX = 0, PositionY = 40 }
@@ -879,6 +879,95 @@ function WindowMethods:_ensureFrame()
         self.Frame.Gradient[index] = self:_draw("Square", { Filled = true, Color = Library.GradientTopColor, ZIndex = 1 })
     end
     self.Frame.FPS = self:_draw("Text", { Text = "", Color = Library.FontColor, Size = Library.FontSize, Outline = true, Center = false, ZIndex = 8 })
+
+    -- Little Santa hat perched on the top-left corner of the frame. Every
+    -- piece is created once here and only repositioned in _renderHat.
+    local hat = {
+        OutlineColor = Color3.fromRGB(20, 10, 14),
+        HatRed = Color3.fromRGB(205, 28, 40),
+        HatRedShade = Color3.fromRGB(166, 20, 32),
+        HatWhite = Color3.fromRGB(246, 244, 240)
+    }
+    hat.ConeOutline = self:_draw("Triangle", { Color = hat.OutlineColor, ZIndex = 9, NoTheme = true })
+    hat.Cone = self:_draw("Triangle", { Color = hat.HatRed, ZIndex = 10, NoTheme = true })
+    hat.ConeShade = self:_draw("Triangle", { Color = hat.HatRedShade, ZIndex = 11, NoTheme = true })
+    hat.BrimOutlineSquare = self:_draw("Square", { Filled = true, Color = hat.OutlineColor, ZIndex = 12, NoTheme = true })
+    hat.BrimOutlineLeft = self:_draw("Circle", { Filled = true, NumSides = 20, Color = hat.OutlineColor, ZIndex = 12, NoTheme = true })
+    hat.BrimOutlineRight = self:_draw("Circle", { Filled = true, NumSides = 20, Color = hat.OutlineColor, ZIndex = 12, NoTheme = true })
+    hat.BrimSquare = self:_draw("Square", { Filled = true, Color = hat.HatWhite, ZIndex = 13, NoTheme = true })
+    hat.BrimLeft = self:_draw("Circle", { Filled = true, NumSides = 20, Color = hat.HatWhite, ZIndex = 13, NoTheme = true })
+    hat.BrimRight = self:_draw("Circle", { Filled = true, NumSides = 20, Color = hat.HatWhite, ZIndex = 13, NoTheme = true })
+    hat.PomOutline = self:_draw("Circle", { Filled = true, NumSides = 20, Color = hat.OutlineColor, ZIndex = 14, NoTheme = true })
+    hat.Pom = self:_draw("Circle", { Filled = true, NumSides = 20, Color = hat.HatWhite, ZIndex = 15, NoTheme = true })
+    hat._drawings = {
+        hat.ConeOutline, hat.Cone, hat.ConeShade,
+        hat.BrimOutlineSquare, hat.BrimOutlineLeft, hat.BrimOutlineRight,
+        hat.BrimSquare, hat.BrimLeft, hat.BrimRight,
+        hat.PomOutline, hat.Pom
+    }
+    self.Frame.Hat = hat
+end
+
+function WindowMethods:_renderHat(position)
+    local hat = self.Frame and self.Frame.Hat
+    if not hat then return end
+
+    local px, py = position.X, position.Y
+    local x = px + ui(6)
+    local y = py + ui(1)
+    local width = ui(26)
+    local height = ui(20)
+    local brimHeight = math.max(4, ui(5))
+    local brimRadius = brimHeight / 2
+    local brimTop = y + height - brimHeight
+    local brimCenter = brimTop + brimRadius
+    local capLeft = x + brimRadius
+    local capRight = x + width - brimRadius
+    local capWidth = math.max(1, width - brimRadius * 2)
+    local tip = Vector2.new(x + width - ui(4), y + ui(3))
+    local pomRadius = math.max(2, ui(3))
+
+    -- Red cone leaning to the right.
+    local baseLeft = Vector2.new(x + 2, brimTop + 2)
+    local baseRight = Vector2.new(x + width - 2, brimTop + 2)
+    hat.Cone.PointA = baseLeft
+    hat.Cone.PointB = baseRight
+    hat.Cone.PointC = tip
+
+    -- Darker copy behind it, slightly larger, gives the cone an outline.
+    hat.ConeOutline.PointA = Vector2.new(baseLeft.X - 1, baseLeft.Y)
+    hat.ConeOutline.PointB = Vector2.new(baseRight.X + 1, baseRight.Y)
+    hat.ConeOutline.PointC = Vector2.new(tip.X + 1, tip.Y - 1)
+
+    -- Shaded right half of the cone.
+    hat.ConeShade.PointA = tip
+    hat.ConeShade.PointB = baseRight
+    hat.ConeShade.PointC = Vector2.new(x + width * 0.55, brimTop + 2)
+
+    -- Fluffy white brim: dark capsule behind, white capsule in front.
+    hat.BrimOutlineSquare.Position = Vector2.new(capLeft, brimTop - 1)
+    hat.BrimOutlineSquare.Size = Vector2.new(capWidth, brimHeight + 2)
+    hat.BrimOutlineLeft.Position = Vector2.new(capLeft, brimCenter)
+    hat.BrimOutlineLeft.Radius = brimRadius + 1
+    hat.BrimOutlineRight.Position = Vector2.new(capRight, brimCenter)
+    hat.BrimOutlineRight.Radius = brimRadius + 1
+
+    hat.BrimSquare.Position = Vector2.new(capLeft, brimTop)
+    hat.BrimSquare.Size = Vector2.new(capWidth, brimHeight)
+    hat.BrimLeft.Position = Vector2.new(capLeft, brimCenter)
+    hat.BrimLeft.Radius = brimRadius
+    hat.BrimRight.Position = Vector2.new(capRight, brimCenter)
+    hat.BrimRight.Radius = brimRadius
+
+    -- White pom-pom sitting on the tip.
+    hat.PomOutline.Position = tip
+    hat.PomOutline.Radius = pomRadius + 1
+    hat.Pom.Position = tip
+    hat.Pom.Radius = pomRadius
+
+    for _, object in ipairs(hat._drawings) do
+        object.Visible = true
+    end
 end
 
 function WindowMethods:_ensureTabPack(tab)
@@ -1601,11 +1690,12 @@ function WindowMethods:_render()
     frame.Accent.Size = Vector2.new(size.X - 2, 2)
     frame.Accent.Visible = true
     frame.Title.Text = self.Title
-    frame.Title.Position = Vector2.new(position.X + ui(7), position.Y + ui(6) + TEXT_Y_OFFSET)
+    frame.Title.Position = Vector2.new(position.X + ui(36), position.Y + ui(6) + TEXT_Y_OFFSET)
     frame.Title.Visible = true
     frame.FPS.Text = "FPS: " .. tostring(self._displayFPS or 0)
     frame.FPS.Position = Vector2.new(position.X + size.X - ui(58), position.Y + ui(6) + TEXT_Y_OFFSET)
     frame.FPS.Visible = Library.ShowFPS
+    self:_renderHat(position)
     frame.TabLine.From = Vector2.new(position.X + 1, position.Y + ui(48))
     frame.TabLine.To = Vector2.new(position.X + size.X - 1, position.Y + ui(48))
     frame.TabLine.Visible = true
